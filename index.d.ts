@@ -106,6 +106,12 @@ type OnProgressEventProps = Pick<VideoInfo, "duration" | "target"> & {
   paused?: boolean;
 
   /**
+   * iOS, on the event a pause emits: libVLC's audio counters for the current media, cumulative
+   * since it was opened (decoded blocks, buffers played, buffers dropped as too late or lost).
+   */
+  audioStats?: { decodedBlocks: number; playedBuffers: number; lostBuffers: number };
+
+  /**
    * Current playback position
    */
   position: number;

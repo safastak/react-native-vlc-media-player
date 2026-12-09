@@ -515,17 +515,25 @@ static NSString *const playbackRate = @"rate";
     _progressTimer = nil;
 }
 
-// The position a pause landed on, from the live clock (VLCKit's cached time can be stale here).
+// The position a pause landed on, from the live clock (VLCKit's cached time can be stale here),
+// and libVLC's audio counters for the current media (cumulative since it was opened): a caller
+// compares two pauses to see whether the run between them produced any sound.
 - (void)emitPausedProgress
 {
     if (!_player || !self.onVideoProgress) return;
+    VLCMedia *media = _player.media;
     self.onVideoProgress(@{
                            @"target": self.reactTag,
                            @"currentTime": [NSNumber numberWithInt:[self liveTimeMs]],
                            @"remainingTime": [NSNumber numberWithInt:[[_player remainingTime] intValue]],
-                           @"duration": [NSNumber numberWithInt:[_player.media.length intValue]],
+                           @"duration": [NSNumber numberWithInt:[media.length intValue]],
                            @"position": [NSNumber numberWithFloat:_player.position],
                            @"paused": @YES,
+                           @"audioStats": @{
+                               @"decodedBlocks": @(media.numberOfDecodedAudioBlocks),
+                               @"playedBuffers": @(media.numberOfPlayedAudioBuffers),
+                               @"lostBuffers": @(media.numberOfLostAudioBuffers),
+                           },
                            });
 }
 

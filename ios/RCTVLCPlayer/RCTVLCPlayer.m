@@ -116,6 +116,8 @@ static NSString *const playbackRate = @"rate";
     // An audio interruption is on, and whether playback goes on once it is over.
     BOOL _interrupted;
     BOOL _resumeAfterInterruption;
+    // Its pause is on its way, and playing on is to be tried once it has landed.
+    BOOL _pausingForInterruption;
     BOOL _resumeOncePaused;
     // Held in libVLC's count of audio outputs while `keepAudioSession` is on.
     NSObject *_audioSessionToken;
@@ -223,11 +225,12 @@ static NSString *const playbackRate = @"rate";
 }
 
 // `tryAtOnce`: the interruption may be over already, so playing on is tried as soon as the pause has
-// landed (libVLC drops a pause that a play follows directly, and only a real pause restarts its unit).
+// landed.
 - (void)pauseForInterruption:(BOOL)tryAtOnce
 {
     _resumeAfterInterruption = YES;
     _resumeOncePaused = tryAtOnce;
+    _pausingForInterruption = YES;
     [_player pause];
     // At once, not with libVLC's report: leaving the app plays whatever isn't paused.
     _paused = YES;
@@ -246,6 +249,12 @@ static NSString *const playbackRate = @"rate";
 - (void)resumeAfterInterruption
 {
     if (!_interrupted || !_resumeAfterInterruption) return;
+    if (_pausingForInterruption) {
+        // A short interruption: libVLC drops a pause that a play follows directly, and only a real pause
+        // makes it restart its audio unit.
+        _resumeOncePaused = YES;
+        return;
+    }
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     if (![[AVAudioSession sharedInstance] setActive:YES error:nil]) return;
     _interrupted = NO;
@@ -335,7 +344,9 @@ static const CFTimeInterval RCTVLCSeekLimit = 0.5;
          [[_player time] intValue], _player.numberOfAudioTracks, _player.audio.volume, _player.audio.isMuted];
         if (_interrupted && ![[AVAudioSession sharedInstance] setActive:YES error:nil]) {
             // During a call there is no sound to play with: plays once it is over.
+            // The host is told: the editor has a clock to stop.
             _resumeAfterInterruption = YES;
+            [self sendAudioInterrupted:@"began"];
             return;
         }
         _interrupted = NO;
@@ -581,10 +592,12 @@ static const CFTimeInterval RCTVLCSeekLimit = 0.5;
                 _paused = YES;
                 [self stopProgressTimer];
                 [self emitPausedProgress];
+                _pausingForInterruption = NO;
                 if (_resumeOncePaused) {
                     _resumeOncePaused = NO;
                     [self resumeAfterInterruption];
                     if (!_paused) break;
+                    if (_resumeAfterInterruption) [self sendAudioInterrupted:@"began"];
                 }
                 NSLog(@"VLCMediaPlayerStatePaused %i", _player.numberOfAudioTracks);
                 // A player paused by libVLC itself (`--start-paused`) never reaches
@@ -1003,6 +1016,7 @@ static const CFTimeInterval RCTVLCSeekLimit = 0.5;
     _playRequest++;
     _seekSentAt = 0;
     _resumeOncePaused = NO;
+    _pausingForInterruption = NO;
     _resumeAfterInterruption = NO;
     [self stopProgressTimer];
     // Don't remove notification observers here - they should persist for app lifecycle

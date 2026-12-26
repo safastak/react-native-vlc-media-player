@@ -296,6 +296,7 @@ static NSString *const playbackRate = @"rate";
         // Headphones unplugged or a Bluetooth device gone: the host decides whether to pause. During a
         // call, the video doesn't come back through the speaker afterwards.
         if (!self->_player || (self->_paused && !self->_resumeAfterInterruption)) return;
+        if (![self usesAudioOutput] || self->_player.audio.volume <= 0) return;
         self->_resumeAfterInterruption = NO;
         [self sendAudioInterrupted:@"deviceLost"];
     });

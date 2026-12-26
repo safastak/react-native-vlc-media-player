@@ -220,7 +220,11 @@ static NSString *const playbackRate = @"rate";
             // it plays, see VLCMediaPlayerStatePlaying.
             VLCMediaPlayerState state = self->_player.state;
             if (!self->_player.canPause) self->_pauseOncePlaying = state != VLCMediaPlayerStateStopped && state != VLCMediaPlayerStateEnded;
-            else if (self->_player.isPlaying && !self->_paused && [self usesAudioOutput]) [self pauseForInterruption:wasSuspended];
+            else if (self->_paused) return;
+            else if (!self->_player.isPlaying) self->_pauseOncePlaying = YES; // its play is on its way
+            else if ([self usesAudioOutput]) [self pauseForInterruption:wasSuspended];
+            // An editor's video without sound plays on, but the host's other sound was taken.
+            else if (self->_audioSessionToken) [self sendAudioInterrupted:@"began"];
         } else {
             [self dbg:@"interruption ended (resume=%d shouldResume=%d)", self->_resumeAfterInterruption, shouldResume];
             if (!shouldResume && self->_resumeAfterInterruption) {
@@ -296,9 +300,9 @@ static NSString *const playbackRate = @"rate";
         // Headphones unplugged or a Bluetooth device gone: the host decides whether to pause. During a
         // call, the video doesn't come back through the speaker afterwards.
         if (!self->_player || (self->_paused && !self->_resumeAfterInterruption)) return;
-        if (![self usesAudioOutput] || self->_player.audio.volume <= 0) return;
+        BOOL held = self->_resumeAfterInterruption;
         self->_resumeAfterInterruption = NO;
-        [self sendAudioInterrupted:@"deviceLost"];
+        [self sendAudioInterrupted:held ? @"notResumed" : @"deviceLost"];
     });
 }
 
@@ -378,6 +382,11 @@ static const CFTimeInterval RCTVLCSeekLimit = 0.5;
         if (RCTVLCInterrupted && [self usesAudioOutput] && ![[AVAudioSession sharedInstance] setActive:YES error:nil]) {
             // During a call there is no sound to play with: plays once it is over.
             // The host is told: the editor has a clock to stop.
+            if (_player.isPlaying && _player.canPause) {
+                [self pauseForInterruption:NO];
+                return;
+            }
+            if (!_player.canPause) _pauseOncePlaying = YES;
             _resumeAfterInterruption = YES;
             [self sendAudioInterrupted:@"began"];
             return;
@@ -477,6 +486,8 @@ static const CFTimeInterval RCTVLCSeekLimit = 0.5;
 
     if (shouldAutoplay) {
         [self dbg:@"autoplay play"];
+        // Made during a call: held once it plays, until the call is over.
+        _pauseOncePlaying = RCTVLCInterrupted;
         [_player play];
     }
 

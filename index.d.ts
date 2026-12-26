@@ -156,9 +156,10 @@ export type VLCPlayerCallbackProps = {
    * iOS: something took the sound of a playing video.
    * - `began`: a call, Siri, an alarm or another app. The player has paused itself and plays on once it
    *   is over, unless `pause()` is called.
-   * - `notResumed`: that is over, and iOS says not to play on. The player stays paused.
+   * - `notResumed`: it won't play on by itself after all (iOS says not to, another app plays, or the
+   *   headphones went meanwhile). The player stays paused.
    * - `deviceLost`: headphones unplugged, or a Bluetooth device gone. Playback goes on through the
-   *   speaker unless the host pauses it (it stays paused if a call is on).
+   *   speaker unless the host pauses it. Sent whether or not the video is heard.
    */
   onAudioInterrupted?: (event: SimpleCallbackEventProps & { reason: 'began' | 'notResumed' | 'deviceLost' }) => void;
 

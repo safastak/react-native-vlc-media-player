@@ -125,6 +125,17 @@ RCT_EXPORT_METHOD(play:(nonnull NSNumber*) reactTag) {
     }];
 }
 
+RCT_EXPORT_METHOD(playAfterSeek:(nonnull NSNumber*) reactTag) {
+    [self.bridge.uiManager addUIBlock:^(RCTUIManager *uiManager, NSDictionary<NSNumber *,UIView *> *viewRegistry) {
+        RCTVLCPlayer *view = viewRegistry[reactTag];
+        if (!view || ![view isKindOfClass:[RCTVLCPlayer class]]) {
+            RCTLogError(@"Cannot find RCTVLCPlayer with tag #%@", reactTag);
+            return;
+        }
+        [view playAfterSeek];
+    }];
+}
+
 RCT_EXPORT_METHOD(pause:(nonnull NSNumber*) reactTag) {
     [self.bridge.uiManager addUIBlock:^(RCTUIManager *uiManager, NSDictionary<NSNumber *,UIView *> *viewRegistry) {
         RCTVLCPlayer *view = viewRegistry[reactTag];

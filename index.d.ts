@@ -404,6 +404,12 @@ declare class PlaybackMethods<T> extends Component<T> {
    * Play playback
    */
   play();
+
+  /**
+   * iOS: plays once the last seek has landed (at once when there is none on its way, within 0.5 s
+   * otherwise). A pause or play in between calls it off.
+   */
+  playAfterSeek();
 }
 
 /**

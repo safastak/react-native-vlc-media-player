@@ -45,6 +45,14 @@ export default class VLCPlayer extends Component {
     );
   }
   
+  playAfterSeek() {
+    UIManager.dispatchViewManagerCommand(
+      ReactNative.findNodeHandle(this),
+      UIManager.getViewManagerConfig('RCTVLCPlayer').Commands.playAfterSeek,
+      []
+    );
+  }
+
   pause() {
     UIManager.dispatchViewManagerCommand(
       ReactNative.findNodeHandle(this),

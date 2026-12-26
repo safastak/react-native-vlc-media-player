@@ -115,6 +115,11 @@ static NSString *const playbackRate = @"rate";
     // An audio interruption is on, and whether playback goes on once it is over.
     BOOL _interrupted;
     BOOL _resumeAfterInterruption;
+    // The last seek sent and the last buffering report after it (0 = none yet), and the
+    // playAfterSeek waiting for that seek: any play, pause or release takes a new number.
+    CFAbsoluteTime _seekSentAt;
+    CFAbsoluteTime _seekBufferedAt;
+    NSUInteger _playRequest;
 
     // Colour adjustment (VLC's adjust video filter). Held here and re-applied to every new player,
     // since a source change creates a fresh VLCMediaPlayer. Neutral values are 1.
@@ -236,8 +241,36 @@ static NSString *const playbackRate = @"rate";
     [_debugLogger mark:message];
 }
 
+// libVLC reports a seek's new position at once, before anything is decoded there; what shows that it
+// has landed is its buffering reports, which run until the pipeline is filled again.
+static const CFTimeInterval RCTVLCSeekQuiet = 0.06;
+static const CFTimeInterval RCTVLCSeekLimit = 0.5;
+
+- (void)playAfterSeek
+{
+    NSUInteger request = ++_playRequest;
+    [self playOnceSeekLanded:request];
+}
+
+- (void)playOnceSeekLanded:(NSUInteger)request
+{
+    if (request != _playRequest || !_player) return;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    BOOL landed = _seekBufferedAt > 0 && now - _seekBufferedAt >= RCTVLCSeekQuiet;
+    if (!_paused || landed || now - _seekSentAt >= RCTVLCSeekLimit) {
+        [self dbg:@"play after seek: %.0f ms after it (landed=%d)", (now - _seekSentAt) * 1000, landed];
+        [self play];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        [weakSelf playOnceSeekLanded:request];
+    });
+}
+
 - (void)play
 {
+    _playRequest++;
     if (_player) {
         [self dbg:@"play (state=%d time=%d audioTracks=%d volume=%d muted=%d)", (int)_player.state,
          [[_player time] intValue], _player.numberOfAudioTracks, _player.audio.volume, _player.audio.isMuted];
@@ -255,6 +288,7 @@ static NSString *const playbackRate = @"rate";
 
 - (void)pause
 {
+    _playRequest++;
     _resumeAfterInterruption = NO;
     if (_player) {
         [self dbg:@"pause (state=%d time=%d)", (int)_player.state, [[_player time] intValue]];
@@ -505,6 +539,7 @@ static NSString *const playbackRate = @"rate";
                                       });
                 break;
             case VLCMediaPlayerStateBuffering:
+                _seekBufferedAt = CFAbsoluteTimeGetCurrent();
                 NSLog(@"VLCMediaPlayerStateBuffering %i", _player.numberOfAudioTracks);
                 self.onVideoBuffering(@{
                                         @"target": self.reactTag
@@ -718,6 +753,8 @@ static NSString *const playbackRate = @"rate";
     if ([_player isSeekable]) {
         if (pos>=0 && pos <= 1) {
             [self dbg:@"seek position=%.4f (state=%d time=%d)", pos, (int)_player.state, [[_player time] intValue]];
+            _seekSentAt = CFAbsoluteTimeGetCurrent();
+            _seekBufferedAt = 0;
             [_player setPosition:pos];
         }
     }
@@ -893,6 +930,8 @@ static NSString *const playbackRate = @"rate";
 
 - (void)_release
 {
+    _playRequest++;
+    _seekSentAt = 0;
     _resumeAfterInterruption = NO;
     [self stopProgressTimer];
     // Don't remove notification observers here - they should persist for app lifecycle

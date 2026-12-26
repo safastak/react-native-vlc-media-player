@@ -35,5 +35,7 @@
 - (void)snapshot:(NSString*)path;
 - (void)setSource:(NSDictionary*)source;
 - (void)play;
+// Plays once the last seek has landed (at once when there is none on its way).
+- (void)playAfterSeek;
 - (void)pause;
 @end

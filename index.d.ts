@@ -106,8 +106,8 @@ type OnProgressEventProps = Pick<VideoInfo, "duration" | "target"> & {
   paused?: boolean;
 
   /**
-   * iOS, on the event a pause emits: libVLC's audio counters for the current media, cumulative
-   * since it was opened (decoded blocks, buffers played, buffers dropped as too late or lost).
+   * iOS: libVLC's audio counters for the current media, cumulative since it was opened,
+   * refreshed about every 250 ms (decoded blocks, buffers played, buffers dropped as too late or lost).
    */
   audioStats?: { decodedBlocks: number; playedBuffers: number; lostBuffers: number };
 
@@ -151,6 +151,12 @@ export type VLCPlayerCallbackProps = {
    * @param event - Event properties
    */
   onPaused?: (event: SimpleCallbackEventProps) => void;
+
+  /**
+   * iOS: the audio output playback was using went away while playing (headphones unplugged, a
+   * Bluetooth device gone). Playback goes on through the speaker unless the host pauses it.
+   */
+  onAudioDeviceLost?: (event: SimpleCallbackEventProps) => void;
 
   /**
    * Called when media is stoped

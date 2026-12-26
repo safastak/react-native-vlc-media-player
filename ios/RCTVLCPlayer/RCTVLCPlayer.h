@@ -12,6 +12,7 @@
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoProgress;
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoPaused;
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoStopped;
+@property (nonatomic, copy) RCTBubblingEventBlock onVideoAudioDeviceLost;
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoBuffering;
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoPlaying;
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoEnded;

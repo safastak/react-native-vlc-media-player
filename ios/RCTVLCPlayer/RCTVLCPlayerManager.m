@@ -18,6 +18,7 @@ RCT_EXPORT_MODULE();
 RCT_EXPORT_VIEW_PROPERTY(onVideoProgress, RCTDirectEventBlock);
 RCT_EXPORT_VIEW_PROPERTY(onVideoPaused, RCTDirectEventBlock);
 RCT_EXPORT_VIEW_PROPERTY(onVideoStopped, RCTDirectEventBlock);
+RCT_EXPORT_VIEW_PROPERTY(onVideoAudioDeviceLost, RCTDirectEventBlock);
 RCT_EXPORT_VIEW_PROPERTY(onVideoBuffering, RCTDirectEventBlock);
 RCT_EXPORT_VIEW_PROPERTY(onVideoPlaying, RCTDirectEventBlock);
 RCT_EXPORT_VIEW_PROPERTY(onVideoEnded, RCTDirectEventBlock);

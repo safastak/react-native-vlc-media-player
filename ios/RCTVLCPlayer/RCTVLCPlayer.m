@@ -11,6 +11,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <math.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 // libVLC's live playback clock. VLCKit's `time` is a value cached from its (throttled) time-changed
 // notifications, so it can trail the picture by a large fraction of a second; the libVLC call reads
@@ -115,6 +116,9 @@ static NSString *const playbackRate = @"rate";
     // An audio interruption is on, and whether playback goes on once it is over.
     BOOL _interrupted;
     BOOL _resumeAfterInterruption;
+    BOOL _resumeOncePaused;
+    // Held in libVLC's count of audio outputs while `keepAudioSession` is on.
+    NSObject *_audioSessionToken;
     // The last seek sent and the last buffering report after it (0 = none yet), and the
     // playAfterSeek waiting for that seek: any play, pause or release takes a new number.
     CFAbsoluteTime _seekSentAt;
@@ -188,34 +192,63 @@ static NSString *const playbackRate = @"rate";
 // Both audio session notifications can arrive off the main thread.
 - (void)audioInterruption:(NSNotification *)notification
 {
-    NSUInteger type = [notification.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
+    NSDictionary *info = notification.userInfo;
+    BOOL began = [info[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeBegan;
+    BOOL shouldResume = ([info[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue] & AVAudioSessionInterruptionOptionShouldResume) != 0;
+    // Before iOS 16, an app that was suspended gets this on its return, with no end to follow.
+    BOOL wasSuspended = NO;
+    if (@available(iOS 14.5, *)) {
+        NSNumber *reason = info[AVAudioSessionInterruptionReasonKey];
+        wasSuspended = reason && reason.unsignedIntegerValue == 1; // AVAudioSessionInterruptionReasonAppWasSuspended
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (type == AVAudioSessionInterruptionTypeBegan) {
-            [self dbg:@"interruption began (state=%d paused=%d)", (int)self->_player.state, self->_paused];
+        if (began) {
+            [self dbg:@"interruption began (state=%d paused=%d suspended=%d)", (int)self->_player.state, self->_paused, wasSuspended];
             self->_interrupted = YES;
-            // A player still opening is left alone: libVLC stops one it can't pause.
+            // A player still opening is left alone (libVLC stops one it can't pause): it is paused once
+            // it plays, see VLCMediaPlayerStatePlaying.
             if (self->_player && !self->_paused && self->_player.isPlaying && self->_player.canPause) {
-                self->_resumeAfterInterruption = YES;
-                [self->_player pause];
-                // At once, not with libVLC's report: leaving the app plays whatever isn't paused.
-                self->_paused = YES;
+                [self pauseForInterruption:wasSuspended];
             }
         } else {
-            [self dbg:@"interruption ended (resume=%d)", self->_resumeAfterInterruption];
+            [self dbg:@"interruption ended (resume=%d shouldResume=%d)", self->_resumeAfterInterruption, shouldResume];
+            if (!shouldResume && self->_resumeAfterInterruption) {
+                self->_resumeAfterInterruption = NO;
+                [self sendAudioInterrupted:@"notResumed"];
+                return;
+            }
             [self resumeAfterInterruption];
         }
     });
 }
 
+// `tryAtOnce`: the interruption may be over already, so playing on is tried as soon as the pause has
+// landed (libVLC drops a pause that a play follows directly, and only a real pause restarts its unit).
+- (void)pauseForInterruption:(BOOL)tryAtOnce
+{
+    _resumeAfterInterruption = YES;
+    _resumeOncePaused = tryAtOnce;
+    [_player pause];
+    // At once, not with libVLC's report: leaving the app plays whatever isn't paused.
+    _paused = YES;
+    if (!tryAtOnce) [self sendAudioInterrupted:@"began"];
+}
+
+- (void)sendAudioInterrupted:(NSString *)reason
+{
+    if (self.onVideoAudioInterrupted) self.onVideoAudioInterrupted(@{ @"target": self.reactTag, @"reason": reason });
+}
+
 // Runs at the interruption's end and whenever the app becomes active: iOS doesn't always send the
 // end (an app suspended during a call). While the session can't be activated the interruption is
-// still on (back in the app during the call), and the next of the two tries again.
+// still on (back in the app during the call), and the next of the two tries again. With nothing to
+// play on, the session is left alone: taking it would stop the music another app is playing.
 - (void)resumeAfterInterruption
 {
-    if (!_interrupted || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    if (!_interrupted || !_resumeAfterInterruption) return;
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     if (![[AVAudioSession sharedInstance] setActive:YES error:nil]) return;
     _interrupted = NO;
-    if (!_resumeAfterInterruption) return;
     [self play];
 }
 
@@ -224,11 +257,37 @@ static NSString *const playbackRate = @"rate";
     NSUInteger reason = [notification.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
     if (reason != AVAudioSessionRouteChangeReasonOldDeviceUnavailable) return;
     dispatch_async(dispatch_get_main_queue(), ^{
-        // Headphones unplugged or a Bluetooth device gone: the host decides whether to pause.
-        if (self->_player && !self->_paused && self.onVideoAudioDeviceLost) {
-            self.onVideoAudioDeviceLost(@{ @"target": self.reactTag });
-        }
+        // Headphones unplugged or a Bluetooth device gone: the host decides whether to pause. During a
+        // call, the video doesn't come back through the speaker afterwards.
+        if (!self->_player || (self->_paused && !self->_resumeAfterInterruption)) return;
+        self->_resumeAfterInterruption = NO;
+        [self sendAudioInterrupted:@"deviceLost"];
     });
+}
+
+// libVLC turns the shared audio session off when the last of its outputs pauses or stops. It keeps
+// count of them in its SessionManager; a token of our own in there keeps the session on.
+- (void)setKeepAudioSession:(BOOL)keep
+{
+    [self holdAudioSession:keep];
+}
+
+- (void)holdAudioSession:(BOOL)hold
+{
+    if (hold == (_audioSessionToken != nil)) return;
+    Class managerClass = NSClassFromString(@"SessionManager");
+    if (![managerClass respondsToSelector:@selector(sharedInstance)]) return;
+    id manager = [managerClass performSelector:@selector(sharedInstance)];
+    SEL add = NSSelectorFromString(@"addAoutInstance:");
+    SEL remove = NSSelectorFromString(@"removeAoutInstance:");
+    if (![manager respondsToSelector:add] || ![manager respondsToSelector:remove]) return;
+    if (hold) {
+        _audioSessionToken = [NSObject new];
+        ((void (*)(id, SEL, id))objc_msgSend)(manager, add, _audioSessionToken);
+    } else {
+        ((NSInteger (*)(id, SEL, id))objc_msgSend)(manager, remove, _audioSessionToken);
+        _audioSessionToken = nil;
+    }
 }
 
 - (void)dbg:(NSString *)format, ... NS_FORMAT_FUNCTION(1, 2)
@@ -290,6 +349,7 @@ static const CFTimeInterval RCTVLCSeekLimit = 0.5;
 {
     _playRequest++;
     _resumeAfterInterruption = NO;
+    _resumeOncePaused = NO;
     if (_player) {
         [self dbg:@"pause (state=%d time=%d)", (int)_player.state, [[_player time] intValue]];
         [_player pause];
@@ -521,6 +581,11 @@ static const CFTimeInterval RCTVLCSeekLimit = 0.5;
                 _paused = YES;
                 [self stopProgressTimer];
                 [self emitPausedProgress];
+                if (_resumeOncePaused) {
+                    _resumeOncePaused = NO;
+                    [self resumeAfterInterruption];
+                    if (!_paused) break;
+                }
                 NSLog(@"VLCMediaPlayerStatePaused %i", _player.numberOfAudioTracks);
                 // A player paused by libVLC itself (`--start-paused`) never reaches
                 // updateVideoProgress, so emit onVideoLoad from here once the size is known.
@@ -546,6 +611,11 @@ static const CFTimeInterval RCTVLCSeekLimit = 0.5;
                                         });
                 break;
             case VLCMediaPlayerStatePlaying:
+                // Was opening when a call came: its audio output may be one that iOS has stopped.
+                if (_interrupted && !_resumeAfterInterruption && _player.canPause) {
+                    [self pauseForInterruption:YES];
+                    break;
+                }
                 _paused = NO;
                 [self startProgressTimer];
                 NSLog(@"VLCMediaPlayerStatePlaying %i", _player.numberOfAudioTracks);
@@ -932,6 +1002,7 @@ static const CFTimeInterval RCTVLCSeekLimit = 0.5;
 {
     _playRequest++;
     _seekSentAt = 0;
+    _resumeOncePaused = NO;
     _resumeAfterInterruption = NO;
     [self stopProgressTimer];
     // Don't remove notification observers here - they should persist for app lifecycle
@@ -960,6 +1031,8 @@ static const CFTimeInterval RCTVLCSeekLimit = 0.5;
     NSLog(@"removeFromSuperview");
     // Clean up notification observers only when view is actually removed
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    // Before the player stops, so that its stop turns the session off and other apps' sound comes back.
+    [self holdAudioSession:NO];
     [self _release];
     _eventDispatcher = nil;
     [super removeFromSuperview];

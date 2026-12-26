@@ -153,10 +153,14 @@ export type VLCPlayerCallbackProps = {
   onPaused?: (event: SimpleCallbackEventProps) => void;
 
   /**
-   * iOS: the audio output playback was using went away while playing (headphones unplugged, a
-   * Bluetooth device gone). Playback goes on through the speaker unless the host pauses it.
+   * iOS: something took the sound of a playing video.
+   * - `began`: a call, Siri, an alarm or another app. The player has paused itself and plays on once it
+   *   is over, unless `pause()` is called.
+   * - `notResumed`: that is over, and iOS says not to play on. The player stays paused.
+   * - `deviceLost`: headphones unplugged, or a Bluetooth device gone. Playback goes on through the
+   *   speaker unless the host pauses it (it stays paused if a call is on).
    */
-  onAudioDeviceLost?: (event: SimpleCallbackEventProps) => void;
+  onAudioInterrupted?: (event: SimpleCallbackEventProps & { reason: 'began' | 'notResumed' | 'deviceLost' }) => void;
 
   /**
    * Called when media is stoped
@@ -327,6 +331,12 @@ export type VLCPlayerProps = VLCPlayerCallbackProps & {
    * @default true
    */
   autoplay?: boolean;
+
+  /**
+   * iOS: keeps the app's audio session on while this player exists. libVLC otherwise turns it off at
+   * every pause and on again at every play; when that fails, it plays on without any sound.
+   */
+  keepAudioSession?: boolean;
 
   /**
    * Set to `true` to automatically accept invalid SSL/TLS certificates

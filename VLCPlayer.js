@@ -20,6 +20,7 @@ export default class VLCPlayer extends Component {
     this._onPlaying = this._onPlaying.bind(this);
     this._onStopped = this._onStopped.bind(this);
     this._onPaused = this._onPaused.bind(this);
+    this._onAudioInterrupted = this._onAudioInterrupted.bind(this);
     this._onBuffering = this._onBuffering.bind(this);
     this._onOpen = this._onOpen.bind(this);
     this._onLoadStart = this._onLoadStart.bind(this);
@@ -44,6 +45,14 @@ export default class VLCPlayer extends Component {
     );
   }
   
+  playAfterSeek() {
+    UIManager.dispatchViewManagerCommand(
+      ReactNative.findNodeHandle(this),
+      UIManager.getViewManagerConfig('RCTVLCPlayer').Commands.playAfterSeek,
+      []
+    );
+  }
+
   pause() {
     UIManager.dispatchViewManagerCommand(
       ReactNative.findNodeHandle(this),
@@ -162,6 +171,12 @@ export default class VLCPlayer extends Component {
     }
   }
 
+  _onAudioInterrupted(event) {
+    if (this.props.onAudioInterrupted) {
+      this.props.onAudioInterrupted(event.nativeEvent);
+    }
+  }
+
   _onPlaying(event) {
     if (this.props.onPlaying) {
       this.props.onPlaying(event.nativeEvent);
@@ -244,6 +259,7 @@ export default class VLCPlayer extends Component {
       onVideoPlaying: this._onPlaying,
       onVideoPaused: this._onPaused,
       onVideoStopped: this._onStopped,
+      onVideoAudioInterrupted: this._onAudioInterrupted,
       onVideoBuffering: this._onBuffering,
       onVideoLoad: this._onLoad,
       onRecordingState: this._onRecordingState,
@@ -305,6 +321,8 @@ VLCPlayer.propTypes = {
   onStopped: PropTypes.func,
   onPlaying: PropTypes.func,
   onPaused: PropTypes.func,
+  onAudioInterrupted: PropTypes.func,
+  keepAudioSession: PropTypes.bool,
   onRecordingCreated: PropTypes.func,
 
   /* Required by react-native */

@@ -18,6 +18,8 @@ RCT_EXPORT_MODULE();
 RCT_EXPORT_VIEW_PROPERTY(onVideoProgress, RCTDirectEventBlock);
 RCT_EXPORT_VIEW_PROPERTY(onVideoPaused, RCTDirectEventBlock);
 RCT_EXPORT_VIEW_PROPERTY(onVideoStopped, RCTDirectEventBlock);
+RCT_EXPORT_VIEW_PROPERTY(onVideoAudioInterrupted, RCTDirectEventBlock);
+RCT_EXPORT_VIEW_PROPERTY(keepAudioSession, BOOL);
 RCT_EXPORT_VIEW_PROPERTY(onVideoBuffering, RCTDirectEventBlock);
 RCT_EXPORT_VIEW_PROPERTY(onVideoPlaying, RCTDirectEventBlock);
 RCT_EXPORT_VIEW_PROPERTY(onVideoEnded, RCTDirectEventBlock);
@@ -121,6 +123,17 @@ RCT_EXPORT_METHOD(play:(nonnull NSNumber*) reactTag) {
             return;
         }
         [view play];
+    }];
+}
+
+RCT_EXPORT_METHOD(playAfterSeek:(nonnull NSNumber*) reactTag) {
+    [self.bridge.uiManager addUIBlock:^(RCTUIManager *uiManager, NSDictionary<NSNumber *,UIView *> *viewRegistry) {
+        RCTVLCPlayer *view = viewRegistry[reactTag];
+        if (!view || ![view isKindOfClass:[RCTVLCPlayer class]]) {
+            RCTLogError(@"Cannot find RCTVLCPlayer with tag #%@", reactTag);
+            return;
+        }
+        [view playAfterSeek];
     }];
 }
 

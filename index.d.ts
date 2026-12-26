@@ -106,8 +106,8 @@ type OnProgressEventProps = Pick<VideoInfo, "duration" | "target"> & {
   paused?: boolean;
 
   /**
-   * iOS, on the event a pause emits: libVLC's audio counters for the current media, cumulative
-   * since it was opened (decoded blocks, buffers played, buffers dropped as too late or lost).
+   * iOS: libVLC's audio counters for the current media, cumulative since it was opened,
+   * refreshed about every 250 ms (decoded blocks, buffers played, buffers dropped as too late or lost).
    */
   audioStats?: { decodedBlocks: number; playedBuffers: number; lostBuffers: number };
 
@@ -151,6 +151,17 @@ export type VLCPlayerCallbackProps = {
    * @param event - Event properties
    */
   onPaused?: (event: SimpleCallbackEventProps) => void;
+
+  /**
+   * iOS: something took the sound of a playing video.
+   * - `began`: a call, Siri, an alarm or another app. The player has paused itself and plays on once it
+   *   is over, unless `pause()` is called.
+   * - `notResumed`: it won't play on by itself after all (iOS says not to, another app plays, or the
+   *   headphones went meanwhile). The player stays paused.
+   * - `deviceLost`: headphones unplugged, or a Bluetooth device gone. Playback goes on through the
+   *   speaker unless the host pauses it. Sent whether or not the video is heard.
+   */
+  onAudioInterrupted?: (event: SimpleCallbackEventProps & { reason: 'began' | 'notResumed' | 'deviceLost' }) => void;
 
   /**
    * Called when media is stoped
@@ -323,6 +334,12 @@ export type VLCPlayerProps = VLCPlayerCallbackProps & {
   autoplay?: boolean;
 
   /**
+   * iOS: keeps the app's audio session on while this player exists. libVLC otherwise turns it off at
+   * every pause and on again at every play; when that fails, it plays on without any sound.
+   */
+  keepAudioSession?: boolean;
+
+  /**
    * Set to `true` to automatically accept invalid SSL/TLS certificates
    * when connecting to HTTPS streams. This bypasses certificate validation
    * which may pose security risks.
@@ -398,6 +415,12 @@ declare class PlaybackMethods<T> extends Component<T> {
    * Play playback
    */
   play();
+
+  /**
+   * iOS: plays once the last seek has landed (at once when there is none on its way, within 0.5 s
+   * otherwise). A pause or play in between calls it off.
+   */
+  playAfterSeek();
 }
 
 /**

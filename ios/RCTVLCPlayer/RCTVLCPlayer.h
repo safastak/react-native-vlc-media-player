@@ -12,6 +12,7 @@
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoProgress;
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoPaused;
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoStopped;
+@property (nonatomic, copy) RCTBubblingEventBlock onVideoAudioInterrupted;
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoBuffering;
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoPlaying;
 @property (nonatomic, copy) RCTBubblingEventBlock onVideoEnded;
@@ -34,5 +35,7 @@
 - (void)snapshot:(NSString*)path;
 - (void)setSource:(NSDictionary*)source;
 - (void)play;
+// Plays once the last seek has landed (at once when there is none on its way).
+- (void)playAfterSeek;
 - (void)pause;
 @end
